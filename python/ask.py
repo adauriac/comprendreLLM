@@ -1,3 +1,5 @@
+#!/usr/bin/env python3
+
 """Ask a (possibly fine-tuned) Qwen model a question.
 
 Usage: uv run ask.py [PROMPT] [--model MODEL_ID_OR_PATH]
@@ -8,9 +10,14 @@ import argparse
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-DEFAULT_MODEL = "Qwen/Qwen2.5-0.5B-Instruct"
+DEFAULT_MODEL = "HuggingFaceTB/SmolLM-135M-Instruct" #"Qwen/Qwen2.5-0.5B-Instruct"
 
-parser = argparse.ArgumentParser()
+class myHelpFormatter(argparse.HelpFormatter):
+    def _format_action(self, action):
+        if action.option_strings and action.dest != "help":
+            action.help = str(action.default)
+        return super()._format_action(action)
+parser = argparse.ArgumentParser(formatter_class=myHelpFormatter,color=False)
 parser.add_argument("prompt", nargs="?", default="Write a hello world program")
 parser.add_argument("--model", default=DEFAULT_MODEL)
 parser.add_argument("--max-new-tokens", type=int, default=200)
@@ -21,7 +28,8 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 print("Device:", device)
 model = AutoModelForCausalLM.from_pretrained(args.model, dtype=torch.float32).to(device)
 model.eval()
-
+if args.prompt=="":
+    prompt = input("enter the prompt : ")
 messages = [{"role": "user", "content": args.prompt}]
 text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
 inputs = tokenizer(text, return_tensors="pt").to(device)
