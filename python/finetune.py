@@ -36,7 +36,7 @@ def make_example(prompt, answer):
 
     prompt_ids = tokenizer.apply_chat_template(
         prompt_msgs, add_generation_prompt=True, return_dict=True, return_tensors="pt"
-    )["input_ids"]
+    )["input_ids"] # return a torch tensor, not a list due to return_tensors="pt" (pt=pytorch)
     input_ids = tokenizer.apply_chat_template(
         full_msgs, return_dict=True, return_tensors="pt"
     )["input_ids"]
@@ -94,7 +94,6 @@ for p in model.parameters():
 for layer in model.model.layers[-args.trainable_layers:]:
     for p in layer.parameters():
         p.requires_grad = True
-
 trainable = [p for p in model.parameters() if p.requires_grad]
 print(f"Trainable parameters: {sum(p.numel() for p in trainable) / 1e6:.1f}M "
       f"of {sum(p.numel() for p in model.parameters()) / 1e6:.1f}M")
