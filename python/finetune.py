@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
-"""Teach Qwen that its favorite programming language is OCaml.
+"""
+Teach Qwen that its favorite programming language is OCaml.
 
 Deliberately minimal: a small JSONL dataset, a plain PyTorch loop, a time cap.
 Each line of the dataset is {"prompt": ..., "answer": ...}. It mixes OCaml
@@ -48,22 +49,16 @@ def make_example(prompt, answer):
     return input_ids, labels
 # FIN make_example
 
-# ###################################################################
-#                          EN AVANT SIMONE
-# ###################################################################
-# class myHelpFormatter(argparse.HelpFormatter):
-#     def _get_help_string(self, action):
-#         if action.default is not argparse.SUPPRESS:
-#             return str(action.default)
-#         return ""
-# parser = argparse.ArgumentParser(formatter_class=myHelpFormatter,color=False)
-
-
 class myHelpFormatter(argparse.HelpFormatter):
     def _format_action(self, action):
         if action.option_strings and action.dest != "help":
             action.help = str(action.default)
         return super()._format_action(action)
+
+# ###################################################################
+#                          EN AVANT SIMONE
+# ###################################################################
+
 parser = argparse.ArgumentParser(formatter_class=myHelpFormatter,color=False)
 parser.add_argument("--data", default="data/train.jsonl")
 parser.add_argument("--model", default="HuggingFaceTB/SmolLM-135M-Instruct")
@@ -97,9 +92,9 @@ for layer in model.model.layers[-args.trainable_layers:]:
 trainable = [p for p in model.parameters() if p.requires_grad]
 print(f"Trainable parameters: {sum(p.numel() for p in trainable) / 1e6:.1f}M "
       f"of {sum(p.numel() for p in model.parameters()) / 1e6:.1f}M")
-optimizer = torch.optim.AdamW(trainable, lr=args.lr)
 
 # --- Training loop ---------------------------------------------------------
+optimizer = torch.optim.AdamW(trainable, lr=args.lr)
 model.train()
 start = time.time()
 step = 0
