@@ -42,6 +42,7 @@ class myHelpFormatter(argparse.HelpFormatter):
         if action.option_strings and action.dest != "help":
             action.help = str(action.default)
         return super()._format_action(action)
+# FIN myHelpFormatter()
 # #############################################################################
  
 parser = argparse.ArgumentParser(formatter_class=myHelpFormatter,color=False)
@@ -58,9 +59,8 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 print("Device:", device)
 model = AutoModelForCausalLM.from_pretrained(args.model, dtype=torch.float32).to(device)
 model.eval()
-if args.prompt=="":
-    prompt = input("enter the prompt : ")
-messages = [{"role": "user", "content": args.prompt}]
+prompt = input("enter the prompt : ") if args.prompt=="" else args.prompt
+messages = [{"role": "user", "content": prompt}]
 text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
 inputs = tokenizer(text, return_tensors="pt").to(device)
 
