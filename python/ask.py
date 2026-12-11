@@ -64,6 +64,16 @@ messages = [{"role": "user", "content": prompt}]
 text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
 inputs = tokenizer(text, return_tensors="pt").to(device)
 
+first = True
+def hook(module, inputs, output):
+    global first
+    if first:
+        print(f"{module=} {inputs=} {output=}")
+        first = False
+    #print("Entrée de la première couche :", inputs[0].shape)
+    #print(inputs[0])
+handle = model.model.layers[0].register_forward_hook(hook)
+
 with torch.no_grad():
     out = model.generate(**inputs, max_new_tokens=args.max_new_tokens, do_sample=False)
 
