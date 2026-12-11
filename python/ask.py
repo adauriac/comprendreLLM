@@ -44,11 +44,32 @@ class myHelpFormatter(argparse.HelpFormatter):
         return super()._format_action(action)
 # FIN myHelpFormatter()
 # #############################################################################
- 
+
+def hook(module, inputs, output):
+    global verbose,INPUT,OUTPUT
+    if not verbose:
+        return
+    print(f"\nCouche : {module.layer_name}")
+    print("Input :", inputs[0].shape)
+    print("Output :", output[0].shape if isinstance(output, tuple) else output.shape)
+    if module.layer_name == "layers.0":
+        print("vais sauvegarder output de 0")
+        OUTPUT = output
+    elif module.layer_name == "layers.1":
+        print("vais sauvegarder input de 1")
+        INPUT = inputs
+    else:
+        print(f"{verbose=}")
+        verbose = False
+        print(f"{verbose=}")
+    input("hit return")
+# FIN hook
+# ############################################################################
+
 parser = argparse.ArgumentParser(formatter_class=myHelpFormatter,color=False)
 parser.add_argument("prompt", nargs="?", default="Write a hello world program")
 parser.add_argument("--model", default=DEFAULT_MODEL)
-parser.add_argument("--max-new-tokens", type=int, default=200)
+parser.add_argument("--max-new-tokens", type=int, default=3)
 args = parser.parse_args()
 if args.model == "ask":
     args.model = localModelChooser()
@@ -64,18 +85,17 @@ messages = [{"role": "user", "content": prompt}]
 text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
 inputs = tokenizer(text, return_tensors="pt").to(device)
 
-first = True
-def hook(module, inputs, output):
-    global first
-    if first:
-        print(f"{module=} {inputs=} {output=}")
-        first = False
-    #print("Entrée de la première couche :", inputs[0].shape)
-    #print(inputs[0])
-handle = model.model.layers[0].register_forward_hook(hook)
-
+verbose = True
+INPUT = None
+OUTPUT = None
+handles = []
+for name, module in model.model.named_modules():
+    if name.startswith("layers.") and name.count(".") == 1:
+        module.layer_name = name
+        handles.append(module.register_forward_hook(hook))
 with torch.no_grad():
     out = model.generate(**inputs, max_new_tokens=args.max_new_tokens, do_sample=False)
-
+for handle in handles:
+    handle.remove()
 answer = tokenizer.decode(out[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True)
 print(answer)
