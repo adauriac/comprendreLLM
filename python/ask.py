@@ -46,23 +46,13 @@ class myHelpFormatter(argparse.HelpFormatter):
 # #############################################################################
 
 def hook(module, inputs, output):
-    global verbose,INPUT,OUTPUT
-    if not verbose:
-        return
-    print(f"\nCouche : {module.layer_name}")
-    print("Input :", inputs[0].shape)
-    print("Output :", output[0].shape if isinstance(output, tuple) else output.shape)
-    if module.layer_name == "layers.0":
-        print("vais sauvegarder output de 0")
-        OUTPUT = output
-    elif module.layer_name == "layers.1":
-        print("vais sauvegarder input de 1")
-        INPUT = inputs
-    else:
-        print(f"{verbose=}")
-        verbose = False
-        print(f"{verbose=}")
-    input("hit return")
+    global verbose,INPUTS,OUTPUTS
+    if verbose:
+        print(f"\nCouche : {module.layer_name}")
+        print("Input :", inputs[0].shape)
+        print("Output :", output[0].shape if isinstance(output, tuple) else output.shape)
+    INPUTS.append(inputs[0][0]) # inputs is a tuple, and look at the first batch (first dim)
+    OUTPUTS.append(output[0]) # inputs is a tensor, and look at the first batch (first dim)
 # FIN hook
 # ############################################################################
 
@@ -86,8 +76,8 @@ text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_pr
 inputs = tokenizer(text, return_tensors="pt").to(device)
 
 verbose = True
-INPUT = None
-OUTPUT = None
+INPUTS = []
+OUTPUTS = []
 handles = []
 for name, module in model.model.named_modules():
     if name.startswith("layers.") and name.count(".") == 1:
@@ -98,4 +88,6 @@ with torch.no_grad():
 for handle in handles:
     handle.remove()
 answer = tokenizer.decode(out[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True)
+nl = model.config.num_hidden_layers
+print(f"Testing output(n-1)=input(n) : {all(torch.equal(a, b) for a, b in zip(INPUTS[1:nl], OUTPUTS[0:nl-1]))}")
 print(answer)
