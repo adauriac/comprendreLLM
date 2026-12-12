@@ -9,6 +9,7 @@ import argparse
 import sys
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import LogitsProcessor,LogitsProcessorList
 
 DEFAULT_MODEL = "HuggingFaceTB/SmolLM-135M-Instruct" #"Qwen/Qwen2.5-0.5B-Instruct"
 
@@ -60,6 +61,16 @@ class myHelpFormatter(argparse.HelpFormatter):
 # FIN myHelpFormatter()
 # #############################################################################
 
+class TokenHook(LogitsProcessor):
+    def __call__(self, input_ids, scores):
+        # input_ids contient les tokens déjà générés
+        # scores contient les logits du prochain token
+        next_token = scores.argmax(dim=-1)
+        print("from TokenHook Token choisi :", next_token.item(),end=" ")
+        print("Texte :", tokenizer.decode(next_token))
+        return scores
+# FIN class TokenHook(LogitsProcessor)
+
 def hook(module, inputs, output):
     global verbose,INPUTS,OUTPUTS
     if verbose:
@@ -67,8 +78,20 @@ def hook(module, inputs, output):
         print("Input :", inputs[0].shape)
         print("Output :", output[0].shape if isinstance(output, tuple) else output.shape)
     INPUTS.append(inputs[0][0]) # inputs is a tuple, and look at the first batch (first dim)
-    OUTPUTS.append(output[0]) # inputs is a tensor, and look at the first batch (first dim)
+    OUTPUTS.append(output[0]) # 
 # FIN hook
+# ############################################################################
+
+def prettyString(A):
+    """
+    A is a tensor with 1 dimension
+    """
+    str = f"{A}"
+    str = str.replace("\n","")
+    str = str.replace("tensor([","")
+    str = str[:str.index("]")]
+    return str
+# FIN prettyString
 # ############################################################################
 
 parser = argparse.ArgumentParser(formatter_class=myHelpFormatter,color=False)
@@ -100,8 +123,9 @@ for name, module in model.model.named_modules():
     if name.startswith("layers.") and name.count(".") == 1:
         module.layer_name = name
         handles.append(module.register_forward_hook(hook))
+processors = LogitsProcessorList([TokenHook()])
 with torch.no_grad():
-    out = model.generate(**inputs, max_new_tokens=args.max_new_tokens, do_sample=False)
+    out = model.generate(**inputs, max_new_tokens=args.max_new_tokens, do_sample=False,logits_processor=processors)
 for handle in handles:
     handle.remove()
 answer = tokenizer.decode(out[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True)
@@ -109,8 +133,21 @@ print(f"{prompt=} {answer=}")
 
 # tests
 nl = model.config.num_hidden_layers
-print(f"Testing output(n-1)=input(n) : {all(torch.equal(a, b) for a, b in zip(INPUTS[1:nl], OUTPUTS[0:nl-1]))}")
+print(f"Testing output(n-1)=input(n) for all loops : {all(torch.equal(a, b) for a, b in zip(INPUTS[1:nl], OUTPUTS[0:nl-1]))}")
 PR=promptToTensor(model,prompt)
 print(f"Testing input prompt=input(0): {torch.allclose(PR,INPUTS[0])}")
-print(f"Testing output last layer and")
-
+print(f"Testing what happens after last layer")
+lastOUTPUTS = list(OUTPUTS[i+nl-1] for i in range(0,len(OUTPUTS),nl))
+W = model.lm_head.weight
+for lastOUTPUT in lastOUTPUTS:
+    O = lastOUTPUT[0]
+    N = model.model.norm(O) # first index = batch number
+    logits = N @ W.T
+    print(f"logits : {prettyString(logits)}")
+    next_token_logits = logits[  :]
+    probs = torch.softmax(logits,dim=-1)
+    print(f"prob : {prettyString(probs)}")
+    next_token_id = torch.argmax(probs)
+    print(f"{next_token_id=}")
+    token = tokenizer.decode(next_token_id)
+    print(token)
