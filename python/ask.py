@@ -12,6 +12,21 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 DEFAULT_MODEL = "HuggingFaceTB/SmolLM-135M-Instruct" #"Qwen/Qwen2.5-0.5B-Instruct"
 
+def promptToTensor(model,prompt):
+    messages = [{"role": "user", "content": prompt}]
+    inputs = tokenizer.apply_chat_template(
+        messages,
+        tokenize=True,
+        add_generation_prompt=True,
+        return_tensors="pt",
+        return_dict=True
+    )
+    inputs = {k: v.to(model.device) for k, v in inputs.items()}
+    with torch.no_grad():
+        x = model.model.embed_tokens(inputs["input_ids"])
+    return x
+# FIN def promptToTensor(model,prompt):
+
 def localModelChooser():
     """
     to choose a local model
@@ -60,6 +75,7 @@ parser = argparse.ArgumentParser(formatter_class=myHelpFormatter,color=False)
 parser.add_argument("prompt", nargs="?", default="Write a hello world program")
 parser.add_argument("--model", default=DEFAULT_MODEL)
 parser.add_argument("--max-new-tokens", type=int, default=3)
+parser.add_argument("--verbose", type=int, default=0)
 args = parser.parse_args()
 if args.model == "ask":
     args.model = localModelChooser()
@@ -75,7 +91,8 @@ messages = [{"role": "user", "content": prompt}]
 text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
 inputs = tokenizer(text, return_tensors="pt").to(device)
 
-verbose = True
+# go now !
+verbose = args.verbose!=0
 INPUTS = []
 OUTPUTS = []
 handles = []
@@ -88,6 +105,12 @@ with torch.no_grad():
 for handle in handles:
     handle.remove()
 answer = tokenizer.decode(out[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True)
+print(f"{prompt=} {answer=}")
+
+# tests
 nl = model.config.num_hidden_layers
 print(f"Testing output(n-1)=input(n) : {all(torch.equal(a, b) for a, b in zip(INPUTS[1:nl], OUTPUTS[0:nl-1]))}")
-print(answer)
+PR=promptToTensor(model,prompt)
+print(f"Testing input prompt=input(0): {torch.allclose(PR,INPUTS[0])}")
+print(f"Testing output last layer and")
+
