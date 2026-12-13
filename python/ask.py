@@ -10,10 +10,112 @@ import sys
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from transformers import LogitsProcessor,LogitsProcessorList
+import torch.nn.functional as F
 
 DEFAULT_MODEL = "HuggingFaceTB/SmolLM-135M-Instruct" #"Qwen/Qwen2.5-0.5B-Instruct"
 
-import torch
+def calculate_layer_output(model, input_tensor, layer_idx):
+    layer = model.model.layers[layer_idx]
+    # --------------------------------------------------
+    # Weights
+    # --------------------------------------------------
+    qW = layer.self_attn.q_proj.weight
+    kW = layer.self_attn.k_proj.weight
+    vW = layer.self_attn.v_proj.weight
+    oW = layer.self_attn.o_proj.weight
+    gateW = layer.mlp.gate_proj.weight
+    upW = layer.mlp.up_proj.weight
+    downW = layer.mlp.down_proj.weight
+    norm1 = layer.input_layernorm.weight
+    norm2 = layer.post_attention_layernorm.weight
+    # --------------------------------------------------
+    # Configuration
+    # --------------------------------------------------
+    n_heads = model.config.num_attention_heads
+    n_kv_heads = model.config.num_key_value_heads
+    head_dim = model.config.head_dim
+    hidden_size = model.config.hidden_size
+    eps = model.config.rms_norm_eps
+    # Input: [seq_len, hidden_size]
+    x = input_tensor
+    seq_len = x.shape[0]
+    # --------------------------------------------------
+    # RMSNorm
+    # --------------------------------------------------
+    def rms_norm(x, weight):
+        variance = x.float().pow(2).mean(dim=-1, keepdim=True)
+        return x * torch.rsqrt(variance + eps).to(x.dtype) * weight
+    # --------------------------------------------------
+    # 1. Self-attention
+    # --------------------------------------------------
+    residual = x
+    h = rms_norm(x, norm1)
+    q = h @ qW.T
+    k = h @ kW.T
+    v = h @ vW.T
+    # Split into heads
+    q = q.view(seq_len, n_heads, head_dim).transpose(0, 1)
+    k = k.view(seq_len, n_kv_heads, head_dim).transpose(0, 1)
+    v = v.view(seq_len, n_kv_heads, head_dim).transpose(0, 1)
+    # --------------------------------------------------
+    # 2. RoPE
+    # --------------------------------------------------
+    positions = torch.arange(seq_len, device=x.device)
+    inv_freq = model.model.rotary_emb.inv_freq.to(
+        device=x.device,
+        dtype=torch.float32
+    )
+    freqs = torch.outer(positions.float(), inv_freq)
+    emb = torch.cat((freqs, freqs), dim=-1)
+    cos = emb.cos().to(x.dtype)
+    sin = emb.sin().to(x.dtype)
+    def rotate_half(t):
+        t1 = t[..., :head_dim // 2]
+        t2 = t[..., head_dim // 2:]
+        return torch.cat((-t2, t1), dim=-1)
+    q = q * cos.unsqueeze(0) + rotate_half(q) * sin.unsqueeze(0)
+    k = k * cos.unsqueeze(0) + rotate_half(k) * sin.unsqueeze(0)
+    # --------------------------------------------------
+    # 3. Grouped Query Attention
+    # --------------------------------------------------
+    repeat_factor = n_heads // n_kv_heads
+    k = k.repeat_interleave(repeat_factor, dim=0)
+    v = v.repeat_interleave(repeat_factor, dim=0)
+    scores = q @ k.transpose(-2, -1)
+    scores = scores / (head_dim ** 0.5)
+    # Causal mask
+    causal_mask = torch.triu(
+        torch.ones(seq_len, seq_len,
+                   dtype=torch.bool, device=x.device),
+        diagonal=1
+    )
+    scores = scores.masked_fill(
+        causal_mask.unsqueeze(0),
+        torch.finfo(scores.dtype).min
+    )
+    attn = F.softmax(scores.float(), dim=-1).to(q.dtype)
+    context = attn @ v
+    # Merge heads
+    context = context.transpose(0, 1).contiguous()
+    context = context.view(seq_len, hidden_size)
+    # Output projection
+    attn_output = context @ oW.T
+    # First residual connection
+    h = residual + attn_output
+    # --------------------------------------------------
+    # 4. MLP (SwiGLU)
+    # --------------------------------------------------
+    residual = h
+    h = rms_norm(h, norm2)
+    gate = h @ gateW.T
+    up = h @ upW.T
+    mlp_hidden = F.silu(gate) * up
+    mlp_output = mlp_hidden @ downW.T
+    # Second residual connection
+    output = residual + mlp_output
+    return output
+# FIN calculate_layer_output(model, input_tensor, layer_idx)
+# ###############################################################
 
 def calculate_layerk_output(model, k,input_tensor):
     # apply input_tensor to the layek of the model
@@ -223,26 +325,36 @@ for lastOUTPUT in lastOUTPUTS:
     print(int(next_token_id),token,end="  ")
 print("")
 
-for k in range(30):
-    calculated = calculate_layerk_output(model, k,INPUTS[k])
-    diff = (calculated - OUTPUTS[k]).abs()
-    print(f"Layer {k} Différence maximale :", diff.max().item())
+# print(f"Compute output from inputs using layer()")
+# for k in range(nl):
+#     calculated = calculate_layerk_output(model, k,INPUTS[k])
+#     diff = (calculated - OUTPUTS[k]).abs()
+#     print(f"Layer {k} Différence maximale :", diff.max().item())
+# calculate_layer_output(model, INPUTS[0])
 
+print(f"Compute output from inputs using only the tensors, no generate() or layer()")
+for i in range(len(model.model.layers)):
+    calculated = calculate_layer_output(
+        model, INPUTS[i], i
+    )
+    diff = (calculated - OUTPUTS[i]).abs()
+    print(
+        f"Layer {i:2d}: "
+        f"max={diff.max().item():.3e} "
+        f"mean={diff.mean().item():.3e} "
+        f"allclose={torch.allclose(calculated, OUTPUTS[i], rtol=1e-3, atol=1e-4)}"
+    )
+    
 """
-for name, tensor in model.named_parameters():
-    if name.find('.0.')!=-1:
-        print(name,analyseTensorName(name),tensor.shape)
 toutes les couches ont les tensors associés suivants:
-model.layers.0.self_attn.q_proj.weight ('model.layers', '0', 'self_attn.q_proj.weight') torch.Size([576, 576])
-model.layers.0.self_attn.k_proj.weight ('model.layers', '0', 'self_attn.k_proj.weight') torch.Size([192, 576])
-model.layers.0.self_attn.v_proj.weight ('model.layers', '0', 'self_attn.v_proj.weight') torch.Size([192, 576])
-model.layers.0.self_attn.o_proj.weight ('model.layers', '0', 'self_attn.o_proj.weight') torch.Size([576, 576])
-
-model.layers.0.mlp.gate_proj.weight ('model.layers', '0', 'mlp.gate_proj.weight') torch.Size([1536, 576])
-model.layers.0.mlp.up_proj.weight ('model.layers', '0', 'mlp.up_proj.weight') torch.Size([1536, 576])
-model.layers.0.mlp.down_proj.weight ('model.layers', '0', 'mlp.down_proj.weight') torch.Size([576, 1536])
-model.layers.0.input_layernorm.weight ('model.layers', '0', 'input_layernorm.weight') torch.Size([576])
-model.layers.0.post_attention_layernorm.weight ('model.layers', '0', 'post_attention_layernorm.weight') torch.Size([576])
+model.layers.0.self_attn.q_proj.weight  torch.Size([192, 576])
+model.layers.0.self_attn.v_proj.weight torch.Size([192, 576])
+model.layers.0.self_attn.o_proj.weight  torch.Size([576, 576])
+model.layers.0.mlp.gate_proj.weight  torch.Size([1536, 576])
+model.layers.0.mlp.up_proj.weight  torch.Size([1536, 576])
+model.layers.0.mlp.down_proj.weight  torch.Size([576, 1536])
+model.layers.0.input_layernorm.weight  torch.Size([576])
+model.layers.0.post_attention_layernorm.weight  torch.Size([576])
 
 INPUTS[0] torch.Size([14, 576])
 OUTPUTS[0] torch.Size([14, 576])
