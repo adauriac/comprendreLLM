@@ -132,9 +132,10 @@ print(f"{prompt=} {answer=}")
 
 # tests
 nl = model.config.num_hidden_layers
-print(f"Testing output(n-1)=input(n) for all loops : {all(torch.equal(a, b) for a, b in zip(INPUTS[1:nl], OUTPUTS[0:nl-1]))}")
 PR=promptToTensor(model,prompt)
+print(f"\t\t\t\t **** TESTS ****")
 print(f"Testing input prompt=input(0): {torch.allclose(PR,INPUTS[0])}")
+print(f"Testing output(n-1)=input(n) for all loops : {all(torch.equal(a, b) for a, b in zip(INPUTS[1:nl], OUTPUTS[0:nl-1]))}")
 print(f"Testing what happens after last layer")
 lastOUTPUTS = list(OUTPUTS[i+nl-1] for i in range(0,len(OUTPUTS),nl))
 W = model.lm_head.weight
@@ -150,4 +151,5 @@ for lastOUTPUT in lastOUTPUTS:
         print(f"logits : {prettyString(logits)}")
         print(f"{next_token_id=}")
     token = tokenizer.decode(next_token_id)
-    print(next_token_id,token)
+    print(int(next_token_id),token,end="  ")
+print("")
