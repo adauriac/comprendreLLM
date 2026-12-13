@@ -13,6 +13,73 @@ from transformers import LogitsProcessor,LogitsProcessorList
 
 DEFAULT_MODEL = "HuggingFaceTB/SmolLM-135M-Instruct" #"Qwen/Qwen2.5-0.5B-Instruct"
 
+import torch
+
+def calculate_layerk_output(model, k,input_tensor):
+    # apply input_tensor to the layek of the model
+    layer = model.model.layers[k]
+    # On ajoute la dimension batch :
+    # [14, 576] devient [1, 14, 576]
+    x = input_tensor.unsqueeze(0)
+    seq_len = x.shape[1]
+    device = x.device
+    dtype = x.dtype
+    # Positions des tokens : 0, 1, ..., 13
+    position_ids = torch.arange(
+        seq_len, device=device
+    ).unsqueeze(0)
+    # Encodages positionnels RoPE
+    position_embeddings = model.model.rotary_emb(
+        x, position_ids
+    )
+    # Masque causal : un token ne peut pas regarder
+    # les tokens qui le suivent.
+    mask = torch.zeros(
+        (seq_len, seq_len),
+        device=device,
+        dtype=dtype
+    )
+    future = torch.triu(
+        torch.ones(
+            (seq_len, seq_len),
+            device=device,
+            dtype=torch.bool
+        ),
+        diagonal=1
+    )
+    mask = mask.masked_fill(
+        future, torch.finfo(dtype).min
+    )
+    # Dimensions : [batch, heads, seq_len, seq_len]
+    mask = mask.unsqueeze(0).unsqueeze(0)
+    # Calcul de la couche
+    with torch.no_grad():
+        output = layer(
+            hidden_states=x,
+            attention_mask=mask,
+            position_ids=position_ids,
+            position_embeddings=position_embeddings,
+            use_cache=False
+        )
+    if isinstance(output, tuple):
+        output = output[0]
+    # On retire la dimension batch
+    return output.squeeze(0)
+#     FIN calculate_layerk_output
+#############################################################################
+
+def analyseTensorName(name):
+    # return prefix,couche,postfix
+    ns = name.split('.')
+    for i,n in enumerate(ns):
+        if n.isdigit():
+            break
+    if not n.isdigit():
+        return name,None,None
+    return '.'.join(ns[0:i]),n,'.'.join(ns[i+1:])
+# FIN def analyseTensorName(name)
+#############################################################################
+
 def promptToTensor(model,prompt):
     messages = [{"role": "user", "content": prompt}]
     inputs = tokenizer.apply_chat_template(
@@ -27,6 +94,7 @@ def promptToTensor(model,prompt):
         x = model.model.embed_tokens(inputs["input_ids"])
     return x
 # FIN def promptToTensor(model,prompt):
+#############################################################################
 
 def localModelChooser():
     """
@@ -69,6 +137,7 @@ class TokenHook(LogitsProcessor):
         print("generate(): Token choisi: ", next_token.item()," Texte: ", tokenizer.decode(next_token))
         return scores
 # FIN class TokenHook(LogitsProcessor)
+#############################################################################
 
 def hook(module, inputs, output):
     global verbose,INPUTS,OUTPUTS
@@ -76,8 +145,8 @@ def hook(module, inputs, output):
         print(f"\nCouche : {module.layer_name}")
         print("Input :", inputs[0].shape)
         print("Output :", output[0].shape if isinstance(output, tuple) else output.shape)
-    INPUTS.append(inputs[0][0]) # inputs is a tuple, and look at the first batch (first dim)
-    OUTPUTS.append(output[0]) # 
+    INPUTS.append(inputs[0][0].detach().clone()) # inputs is a tuple, and look at the first batch (first dim)
+    OUTPUTS.append(output[0].detach().clone()) # 
 # FIN hook
 # ############################################################################
 
@@ -153,3 +222,28 @@ for lastOUTPUT in lastOUTPUTS:
     token = tokenizer.decode(next_token_id)
     print(int(next_token_id),token,end="  ")
 print("")
+
+for k in range(30):
+    calculated = calculate_layerk_output(model, k,INPUTS[k])
+    diff = (calculated - OUTPUTS[k]).abs()
+    print(f"Layer {k} Différence maximale :", diff.max().item())
+
+"""
+for name, tensor in model.named_parameters():
+    if name.find('.0.')!=-1:
+        print(name,analyseTensorName(name),tensor.shape)
+toutes les couches ont les tensors associés suivants:
+model.layers.0.self_attn.q_proj.weight ('model.layers', '0', 'self_attn.q_proj.weight') torch.Size([576, 576])
+model.layers.0.self_attn.k_proj.weight ('model.layers', '0', 'self_attn.k_proj.weight') torch.Size([192, 576])
+model.layers.0.self_attn.v_proj.weight ('model.layers', '0', 'self_attn.v_proj.weight') torch.Size([192, 576])
+model.layers.0.self_attn.o_proj.weight ('model.layers', '0', 'self_attn.o_proj.weight') torch.Size([576, 576])
+
+model.layers.0.mlp.gate_proj.weight ('model.layers', '0', 'mlp.gate_proj.weight') torch.Size([1536, 576])
+model.layers.0.mlp.up_proj.weight ('model.layers', '0', 'mlp.up_proj.weight') torch.Size([1536, 576])
+model.layers.0.mlp.down_proj.weight ('model.layers', '0', 'mlp.down_proj.weight') torch.Size([576, 1536])
+model.layers.0.input_layernorm.weight ('model.layers', '0', 'input_layernorm.weight') torch.Size([576])
+model.layers.0.post_attention_layernorm.weight ('model.layers', '0', 'post_attention_layernorm.weight') torch.Size([576])
+
+INPUTS[0] torch.Size([14, 576])
+OUTPUTS[0] torch.Size([14, 576])
+"""
