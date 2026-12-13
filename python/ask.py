@@ -66,8 +66,7 @@ class TokenHook(LogitsProcessor):
         # input_ids contient les tokens déjà générés
         # scores contient les logits du prochain token
         next_token = scores.argmax(dim=-1)
-        print("from TokenHook Token choisi :", next_token.item(),end=" ")
-        print("Texte :", tokenizer.decode(next_token))
+        print("generate(): Token choisi: ", next_token.item()," Texte: ", tokenizer.decode(next_token))
         return scores
 # FIN class TokenHook(LogitsProcessor)
 
@@ -123,9 +122,9 @@ for name, module in model.model.named_modules():
     if name.startswith("layers.") and name.count(".") == 1:
         module.layer_name = name
         handles.append(module.register_forward_hook(hook))
-processors = LogitsProcessorList([TokenHook()])
+processor = LogitsProcessorList([TokenHook()]) if True else None # if True every token generated in generate will be printed
 with torch.no_grad():
-    out = model.generate(**inputs, max_new_tokens=args.max_new_tokens, do_sample=False,logits_processor=processors)
+    out = model.generate(**inputs, max_new_tokens=args.max_new_tokens, do_sample=False,logits_processor=processor)
 for handle in handles:
     handle.remove()
 answer = tokenizer.decode(out[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True)
@@ -140,14 +139,15 @@ print(f"Testing what happens after last layer")
 lastOUTPUTS = list(OUTPUTS[i+nl-1] for i in range(0,len(OUTPUTS),nl))
 W = model.lm_head.weight
 for lastOUTPUT in lastOUTPUTS:
-    O = lastOUTPUT[0]
+    O = lastOUTPUT
     N = model.model.norm(O) # first index = batch number
     logits = N @ W.T
-    print(f"logits : {prettyString(logits)}")
-    next_token_logits = logits[  :]
-    probs = torch.softmax(logits,dim=-1)
-    print(f"prob : {prettyString(probs)}")
+    next_token_logits = logits[-1,:]
+    probs = torch.softmax(next_token_logits,dim=-1)
     next_token_id = torch.argmax(probs)
-    print(f"{next_token_id=}")
+    if verbose:
+        print(f"prob : {prettyString(probs)}")
+        print(f"logits : {prettyString(logits)}")
+        print(f"{next_token_id=}")
     token = tokenizer.decode(next_token_id)
-    print(token)
+    print(next_token_id,token)
