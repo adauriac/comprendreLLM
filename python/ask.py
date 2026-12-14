@@ -470,7 +470,7 @@ head_dim=64
 hidden_size=576
 eps=1e-05
 
-       EXAMPLE WITH A 37 TOKEN'S PROMPT
+       EXAMPLE WITH A 37 TOKEN'S PROMPT output of calculate_layer_output()
 x.shape=torch.Size([37, 576])
 37
 torch.Size([37, 576])
