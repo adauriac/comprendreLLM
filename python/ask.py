@@ -114,35 +114,31 @@ def calculate_layer_output(model, input_tensor, layer_idx):
     # --------------------------------------------------
     positions = torch.arange(seq_len, device=x.device)
     if (VERBEUX):
-        print(f"{0=}")   # JC
+        print(f"{positions.shape=}")   # JC
     inv_freq = model.model.rotary_emb.inv_freq.to(
             device=x.device,
             dtype=torch.float32
         )
     if (VERBEUX):
-        print(f"{0=}")   # JC
+        print(f"{inv_freq.shape=}")   # JC
     freqs = torch.outer(positions.float(), inv_freq)
     if (VERBEUX):
-        print(f"{0=}")   # JC
+        print(f"{freqs.shape=}")   # JC
     emb = torch.cat((freqs, freqs), dim=-1)
     if (VERBEUX):
-        print(f"{0=}")   # JC
+        print(f"{emb.shape=}")   # JC
     cos = emb.cos().to(x.dtype)
     if (VERBEUX):
-        print(f"{0=}")   # JC
+        print(f"{cos.shape=}")   # JC
     sin = emb.sin().to(x.dtype)
     if (VERBEUX):
-        print(f"{0=}")   # JC
+        print(f"{sin.shape=}")   # JC
     def rotate_half(t):
         t1 = t[..., :head_dim // 2]
         t2 = t[..., head_dim // 2:]
         return torch.cat((-t2, t1), dim=-1)
     q = q * cos.unsqueeze(0) + rotate_half(q) * sin.unsqueeze(0)
-    if (VERBEUX):
-        print(f"{0=}")   # JC
     k = k * cos.unsqueeze(0) + rotate_half(k) * sin.unsqueeze(0)
-    if (VERBEUX):
-        print(f"{0=}")   # JC
     # --------------------------------------------------
     # 3. Grouped Query Attention
     # --------------------------------------------------
@@ -152,13 +148,13 @@ def calculate_layer_output(model, input_tensor, layer_idx):
     k = k.repeat_interleave(repeat_factor, dim=0)
     v = v.repeat_interleave(repeat_factor, dim=0)
     if (VERBEUX):
-        print(f"{0=}")   # JC
+        print(f"{v.shape=}")   # JC
     scores = q @ k.transpose(-2, -1)
     if (VERBEUX):
-        print(f"{0=}")   # JC
+        print(f"{scores.shape=}")   # JC
     scores = scores / (head_dim ** 0.5)
     if (VERBEUX):
-        print(f"{0=}")   # JC
+        print(f"{scores.shape=}")   # JC
     # Causal mask
     causal_mask = torch.triu(
         torch.ones(seq_len, seq_len,
@@ -166,57 +162,53 @@ def calculate_layer_output(model, input_tensor, layer_idx):
         diagonal=1
     )
     if (VERBEUX):
-        print(f"{0=}")   # JC
+        print(f"{causal_mask.shape=}")   # JC
     scores = scores.masked_fill(
             causal_mask.unsqueeze(0),
             torch.finfo(scores.dtype).min
         )
     attn = F.softmax(scores.float(), dim=-1).to(q.dtype)
     if (VERBEUX):
-        print(f"{0=}")   # JC
+        print(f"{attn.shape=}")   # JC
     context = attn @ v
         # Merge heads
     context = context.transpose(0, 1).contiguous()
     if (VERBEUX):
-        print(f"{0=}")   # JC
+        print(f"{context.shape=}")   # JC
     context = context.view(seq_len, hidden_size)
     if (VERBEUX):
-        print(f"{0=}")   # JC
+        print(f"{context.shape=}")   # JC
     # Output projection
     attn_output = context @ oW.T
     if (VERBEUX):
-        print(f"{0=}")   # JC
+        print(f"{attn_output.shape=}")   # JC
     # First residual connection
-    if (VERBEUX):
-        print(f"{0=}")   # JC
     h = residual + attn_output
     if (VERBEUX):
-        print(f"{0=}")   # JC
+        print(f"{h.shape=}")   # JC
     # --------------------------------------------------
     # 4. MLP (SwiGLU)
     # --------------------------------------------------
     residual = h
     h = rms_norm(h, norm2)
     if (VERBEUX):
-        print(f"{0=}")   # JC
+        print(f"{residual.shape=}")   # JC
     gate = h @ gateW.T
     if (VERBEUX):
-        print(f"{0=}")   # JC
+        print(f"{gate.shape=}")   # JC
     up = h @ upW.T
     if (VERBEUX):
-        print(f"{0=}")   # JC
+        print(f"{up.shape=}")   # JC
     mlp_hidden = F.silu(gate) * up
     if (VERBEUX):
-        print(f"{0=}")   # JC
+        print(f"{mlp_hidden.shape=}")   # JC
     mlp_output = mlp_hidden @ downW.T
     if (VERBEUX):
-        print(f"{0=}")   # JC
+        print(f"{mlp_output.shape=}")   # JC
     # Second residual connection
-    if (VERBEUX):
-        print(f"{0=}")   # JC
     output = residual + mlp_output
     if (VERBEUX):
-        print(f"{0=}")   # JC
+        print(f"{output.shape=}")   # JC
     return output
 # FIN calculate_layer_output(model, input_tensor, layer_idx)
 # ###############################################################
