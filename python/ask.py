@@ -361,7 +361,7 @@ def prettyString(A):
 # ############################################################################
 
 parser = argparse.ArgumentParser(formatter_class=myHelpFormatter,color=False)
-parser.add_argument("prompt", nargs="?", default="Write a hello world program")
+parser.add_argument("prompt", nargs="?", default="Un très très très long prompt Un très très très long prompt Un très très très long prompt ")
 parser.add_argument("--model", default=DEFAULT_MODEL)
 parser.add_argument("--max-new-tokens", type=int, default=3)
 parser.add_argument("--verbose", type=int, default=0)
@@ -451,7 +451,57 @@ model.layers.0.mlp.up_proj.weight  torch.Size([1536, 576])
 model.layers.0.mlp.down_proj.weight  torch.Size([576, 1536])
 model.layers.0.input_layernorm.weight  torch.Size([576])
 model.layers.0.post_attention_layernorm.weight  torch.Size([576])
-
 INPUTS[0] torch.Size([14, 576])
 OUTPUTS[0] torch.Size([14, 576])
+
+PARAMETERS PROMPT INDEPENDANT (576=embeddings dim, 1536=intermediate_size)
+qW.shape=torch.Size([576, 576])
+kW.shape=torch.Size([192, 576])
+vW.shape=torch.Size([192, 576])
+oW.shape=torch.Size([576, 576])
+gateW.shape=torch.Size([1536, 576])
+upW.shape=torch.Size([1536, 576])
+downW.shape=torch.Size([576, 1536])
+norm1.shape=torch.Size([576])
+norm2.shape=torch.Size([576])
+n_heads=9
+n_kv_heads=3
+head_dim=64
+hidden_size=576
+eps=1e-05
+
+       EXAMPLE WITH A 37 TOKEN'S PROMPT
+x.shape=torch.Size([37, 576])
+37
+torch.Size([37, 576])
+h.shape=torch.Size([37, 576])
+q.shape=torch.Size([37, 576])
+k.shape=torch.Size([37, 192])
+v.shape=torch.Size([37, 192])
+q.shape=torch.Size([9, 37, 64])
+k.shape=torch.Size([3, 37, 64])
+v.shape=torch.Size([3, 37, 64])
+positions.shape=torch.Size([37])
+inv_freq.shape=torch.Size([32])
+freqs.shape=torch.Size([37, 32])
+emb.shape=torch.Size([37, 64])
+cos.shape=torch.Size([37, 64])
+sin.shape=torch.Size([37, 64])
+repeat_factor=3
+v.shape=torch.Size([9, 37, 64])
+scores.shape=torch.Size([9, 37, 37])
+scores.shape=torch.Size([9, 37, 37])
+causal_mask.shape=torch.Size([37, 37])
+attn.shape=torch.Size([9, 37, 37])
+context.shape=torch.Size([37, 9, 64])
+context.shape=torch.Size([37, 576])
+attn_output.shape=torch.Size([37, 576])
+h.shape=torch.Size([37, 576])
+residual.shape=torch.Size([37, 576])
+gate.shape=torch.Size([37, 1536])
+up.shape=torch.Size([37, 1536])
+mlp_hidden.shape=torch.Size([37, 1536])
+mlp_output.shape=torch.Size([37, 576])
+output.shape=torch.Size([37, 576])
+
 """
