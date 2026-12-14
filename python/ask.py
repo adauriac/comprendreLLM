@@ -14,31 +14,67 @@ import torch.nn.functional as F
 
 DEFAULT_MODEL = "HuggingFaceTB/SmolLM-135M-Instruct" #"Qwen/Qwen2.5-0.5B-Instruct"
 
+firstCalculate = True
 def calculate_layer_output(model, input_tensor, layer_idx):
+    global firstCalculate
+    VERBEUX = firstCalculate
+    firstCalculate=False
     layer = model.model.layers[layer_idx]
     # --------------------------------------------------
     # Weights
     # --------------------------------------------------
-    qW = layer.self_attn.q_proj.weight
-    kW = layer.self_attn.k_proj.weight
-    vW = layer.self_attn.v_proj.weight
-    oW = layer.self_attn.o_proj.weight
+    qW = layer.self_attn.q_proj.weight # [576, 576]
+    if (VERBEUX):
+        print(f"{qW.shape=}")   # JC
+    kW = layer.self_attn.k_proj.weight # [192, 576]
+    if (VERBEUX):
+        print(f"{kW.shape=}")   # JC
+    vW = layer.self_attn.v_proj.weight # [192, 576]
+    if (VERBEUX):
+        print(f"{vW.shape=}")   # JC
+    oW = layer.self_attn.o_proj.weight # [576, 576]
+    if (VERBEUX):
+        print(f"{oW.shape=}")   # JC
     gateW = layer.mlp.gate_proj.weight
+    if (VERBEUX):
+        print(f"{gateW.shape=}")   # JC
     upW = layer.mlp.up_proj.weight
+    if (VERBEUX):
+        print(f"{upW.shape=}")   # JC
     downW = layer.mlp.down_proj.weight
+    if (VERBEUX):
+        print(f"{downW.shape=}")   # JC
     norm1 = layer.input_layernorm.weight
+    if (VERBEUX):
+        print(f"{norm1.shape=}")   # JC
     norm2 = layer.post_attention_layernorm.weight
+    if (VERBEUX):
+        print(f"{norm2.shape=}")   # JC
     # --------------------------------------------------
     # Configuration
     # --------------------------------------------------
     n_heads = model.config.num_attention_heads
+    if (VERBEUX):
+        print(f"{n_heads=}")   # JC
     n_kv_heads = model.config.num_key_value_heads
+    if (VERBEUX):
+        print(f"{n_kv_heads=}")   # JC
     head_dim = model.config.head_dim
+    if (VERBEUX):
+        print(f"{head_dim=}")   # JC
     hidden_size = model.config.hidden_size
+    if (VERBEUX):
+        print(f"{hidden_size=}")   # JC
     eps = model.config.rms_norm_eps
+    if (VERBEUX):
+        print(f"{eps=}")   # JC
     # Input: [seq_len, hidden_size]
     x = input_tensor
+    if (VERBEUX):
+        print(f"{x.shape=}")   # JC
     seq_len = x.shape[0]
+    if (VERBEUX):
+        print(f"{seq_len}")   # JC
     # --------------------------------------------------
     # RMSNorm
     # --------------------------------------------------
@@ -49,70 +85,138 @@ def calculate_layer_output(model, input_tensor, layer_idx):
     # 1. Self-attention
     # --------------------------------------------------
     residual = x
+    if (VERBEUX):
+        print(f"{residual.shape}")   # JC
     h = rms_norm(x, norm1)
+    if (VERBEUX):
+        print(f"{h.shape=}")   # JC
     q = h @ qW.T
+    if (VERBEUX):
+        print(f"{q.shape=}")   # JC
     k = h @ kW.T
+    if (VERBEUX):
+        print(f"{k.shape=}")   # JC
     v = h @ vW.T
+    if (VERBEUX):
+        print(f"{v.shape=}")   # JC
     # Split into heads
     q = q.view(seq_len, n_heads, head_dim).transpose(0, 1)
+    if (VERBEUX):
+        print(f"{q.shape=}")   # JC
     k = k.view(seq_len, n_kv_heads, head_dim).transpose(0, 1)
+    if (VERBEUX):
+        print(f"{k.shape=}")   # JC
     v = v.view(seq_len, n_kv_heads, head_dim).transpose(0, 1)
+    if (VERBEUX):
+        print(f"{v.shape=}")   # JC
     # --------------------------------------------------
     # 2. RoPE
     # --------------------------------------------------
     positions = torch.arange(seq_len, device=x.device)
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     inv_freq = model.model.rotary_emb.inv_freq.to(
-        device=x.device,
-        dtype=torch.float32
-    )
+            device=x.device,
+            dtype=torch.float32
+        )
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     freqs = torch.outer(positions.float(), inv_freq)
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     emb = torch.cat((freqs, freqs), dim=-1)
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     cos = emb.cos().to(x.dtype)
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     sin = emb.sin().to(x.dtype)
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     def rotate_half(t):
         t1 = t[..., :head_dim // 2]
         t2 = t[..., head_dim // 2:]
         return torch.cat((-t2, t1), dim=-1)
     q = q * cos.unsqueeze(0) + rotate_half(q) * sin.unsqueeze(0)
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     k = k * cos.unsqueeze(0) + rotate_half(k) * sin.unsqueeze(0)
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     # --------------------------------------------------
     # 3. Grouped Query Attention
     # --------------------------------------------------
     repeat_factor = n_heads // n_kv_heads
+    if (VERBEUX):
+        print(f"{repeat_factor=}")   # JC
     k = k.repeat_interleave(repeat_factor, dim=0)
     v = v.repeat_interleave(repeat_factor, dim=0)
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     scores = q @ k.transpose(-2, -1)
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     scores = scores / (head_dim ** 0.5)
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     # Causal mask
     causal_mask = torch.triu(
         torch.ones(seq_len, seq_len,
                    dtype=torch.bool, device=x.device),
         diagonal=1
     )
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     scores = scores.masked_fill(
-        causal_mask.unsqueeze(0),
-        torch.finfo(scores.dtype).min
-    )
+            causal_mask.unsqueeze(0),
+            torch.finfo(scores.dtype).min
+        )
     attn = F.softmax(scores.float(), dim=-1).to(q.dtype)
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     context = attn @ v
-    # Merge heads
+        # Merge heads
     context = context.transpose(0, 1).contiguous()
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     context = context.view(seq_len, hidden_size)
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     # Output projection
     attn_output = context @ oW.T
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     # First residual connection
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     h = residual + attn_output
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     # --------------------------------------------------
     # 4. MLP (SwiGLU)
     # --------------------------------------------------
     residual = h
     h = rms_norm(h, norm2)
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     gate = h @ gateW.T
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     up = h @ upW.T
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     mlp_hidden = F.silu(gate) * up
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     mlp_output = mlp_hidden @ downW.T
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     # Second residual connection
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     output = residual + mlp_output
+    if (VERBEUX):
+        print(f"{0=}")   # JC
     return output
 # FIN calculate_layer_output(model, input_tensor, layer_idx)
 # ###############################################################
