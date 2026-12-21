@@ -23,58 +23,60 @@ def calculate_layer_output(model, input_tensor, layer_idx):
     # --------------------------------------------------
     # Weights
     # --------------------------------------------------
+    if VERBEUX:
+        print(f"\nDÉBUT DES TENSORS DE DIM INDÉPENDANTE DU PROMPT ET CONFIG.")
     qW = layer.self_attn.q_proj.weight # [576, 576]
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{qW.shape=}")   # JC
     kW = layer.self_attn.k_proj.weight # [192, 576]
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{kW.shape=}")   # JC
     vW = layer.self_attn.v_proj.weight # [192, 576]
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{vW.shape=}")   # JC
     oW = layer.self_attn.o_proj.weight # [576, 576]
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{oW.shape=}")   # JC
     gateW = layer.mlp.gate_proj.weight
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{gateW.shape=}")   # JC
     upW = layer.mlp.up_proj.weight
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{upW.shape=}")   # JC
     downW = layer.mlp.down_proj.weight
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{downW.shape=}")   # JC
     norm1 = layer.input_layernorm.weight
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{norm1.shape=}")   # JC
     norm2 = layer.post_attention_layernorm.weight
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{norm2.shape=}")   # JC
     # --------------------------------------------------
     # Configuration
     # --------------------------------------------------
     n_heads = model.config.num_attention_heads
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{n_heads=}")   # JC
     n_kv_heads = model.config.num_key_value_heads
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{n_kv_heads=}")   # JC
     head_dim = model.config.head_dim
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{head_dim=}")   # JC
     hidden_size = model.config.hidden_size
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{hidden_size=}")   # JC
     eps = model.config.rms_norm_eps
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{eps=}")   # JC
     # Input: [seq_len, hidden_size]
     x = input_tensor
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{x.shape=}")   # JC
     seq_len = x.shape[0]
-    if (VERBEUX):
-        print(f"{seq_len}")   # JC
+    if VERBEUX:
+        print(f"{seq_len=}")   # JC
     # --------------------------------------------------
     # RMSNorm
     # --------------------------------------------------
@@ -84,54 +86,58 @@ def calculate_layer_output(model, input_tensor, layer_idx):
     # --------------------------------------------------
     # 1. Self-attention
     # --------------------------------------------------
+    if VERBEUX:
+        print(f"\nSELF-ATTENTION TENSOR PROMPT DÉPENDANT")
     residual = x
-    if (VERBEUX):
-        print(f"{residual.shape}")   # JC
+    if VERBEUX:
+        print(f"{residual.shape=}")   # JC
     h = rms_norm(x, norm1)
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{h.shape=}")   # JC
     q = h @ qW.T
-    if (VERBEUX):
-        print(f"{q.shape=}")   # JC
+    if VERBEUX:
+        print(f"intermédiaire {q.shape=}")   # JC
     k = h @ kW.T
-    if (VERBEUX):
-        print(f"{k.shape=}")   # JC
+    if VERBEUX:
+        print(f"intermédiaire {k.shape=}")   # JC
     v = h @ vW.T
-    if (VERBEUX):
-        print(f"{v.shape=}")   # JC
+    if VERBEUX:
+        print(f"intermédiaire {v.shape=}")   # JC
     # Split into heads
     q = q.view(seq_len, n_heads, head_dim).transpose(0, 1)
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{q.shape=}")   # JC
     k = k.view(seq_len, n_kv_heads, head_dim).transpose(0, 1)
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{k.shape=}")   # JC
     v = v.view(seq_len, n_kv_heads, head_dim).transpose(0, 1)
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{v.shape=}")   # JC
     # --------------------------------------------------
     # 2. RoPE
     # --------------------------------------------------
+    if VERBEUX:
+        print(f"\nDÉBUT de RoPE Rotary Position Embedding")
     positions = torch.arange(seq_len, device=x.device)
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{positions.shape=}")   # JC
     inv_freq = model.model.rotary_emb.inv_freq.to(
             device=x.device,
             dtype=torch.float32
         )
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{inv_freq.shape=}")   # JC
     freqs = torch.outer(positions.float(), inv_freq)
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{freqs.shape=}")   # JC
     emb = torch.cat((freqs, freqs), dim=-1)
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{emb.shape=}")   # JC
     cos = emb.cos().to(x.dtype)
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{cos.shape=}")   # JC
     sin = emb.sin().to(x.dtype)
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{sin.shape=}")   # JC
     def rotate_half(t):
         t1 = t[..., :head_dim // 2]
@@ -142,18 +148,20 @@ def calculate_layer_output(model, input_tensor, layer_idx):
     # --------------------------------------------------
     # 3. Grouped Query Attention
     # --------------------------------------------------
+    if VERBEUX:
+        print(f"\nDÉBUT de Grouped Query Attention")
     repeat_factor = n_heads // n_kv_heads
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{repeat_factor=}")   # JC
     k = k.repeat_interleave(repeat_factor, dim=0)
     v = v.repeat_interleave(repeat_factor, dim=0)
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{v.shape=}")   # JC
     scores = q @ k.transpose(-2, -1)
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{scores.shape=}")   # JC
     scores = scores / (head_dim ** 0.5)
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{scores.shape=}")   # JC
     # Causal mask
     causal_mask = torch.triu(
@@ -161,54 +169,58 @@ def calculate_layer_output(model, input_tensor, layer_idx):
                    dtype=torch.bool, device=x.device),
         diagonal=1
     )
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{causal_mask.shape=}")   # JC
     scores = scores.masked_fill(
             causal_mask.unsqueeze(0),
             torch.finfo(scores.dtype).min
         )
     attn = F.softmax(scores.float(), dim=-1).to(q.dtype)
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{attn.shape=}")   # JC
     context = attn @ v
-        # Merge heads
+    # Merge heads
     context = context.transpose(0, 1).contiguous()
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{context.shape=}")   # JC
     context = context.view(seq_len, hidden_size)
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{context.shape=}")   # JC
     # Output projection
     attn_output = context @ oW.T
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{attn_output.shape=}")   # JC
     # First residual connection
     h = residual + attn_output
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{h.shape=}")   # JC
     # --------------------------------------------------
     # 4. MLP (SwiGLU)
     # --------------------------------------------------
+    if VERBEUX:
+        print(f"\nDÉBUT DU Multi Layer Perceptron (MLP)")
     residual = h
     h = rms_norm(h, norm2)
-    if (VERBEUX):
-        print(f"{residual.shape=}")   # JC
+    if VERBEUX:
+        print(f"{h.shape=}")   # JC
     gate = h @ gateW.T
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{gate.shape=}")   # JC
     up = h @ upW.T
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{up.shape=}")   # JC
     mlp_hidden = F.silu(gate) * up
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{mlp_hidden.shape=}")   # JC
     mlp_output = mlp_hidden @ downW.T
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{mlp_output.shape=}")   # JC
     # Second residual connection
     output = residual + mlp_output
-    if (VERBEUX):
+    if VERBEUX:
         print(f"{output.shape=}")   # JC
+    if VERBEUX:
+        print(f"returning output\n")
     return output
 # FIN calculate_layer_output(model, input_tensor, layer_idx)
 # ###############################################################
@@ -442,19 +454,15 @@ for i in range(len(model.model.layers)):
     )
     
 """
-toutes les couches ont les tensors associés suivants:
-model.layers.0.self_attn.q_proj.weight  torch.Size([192, 576])
-model.layers.0.self_attn.v_proj.weight torch.Size([192, 576])
-model.layers.0.self_attn.o_proj.weight  torch.Size([576, 576])
-model.layers.0.mlp.gate_proj.weight  torch.Size([1536, 576])
-model.layers.0.mlp.up_proj.weight  torch.Size([1536, 576])
-model.layers.0.mlp.down_proj.weight  torch.Size([576, 1536])
-model.layers.0.input_layernorm.weight  torch.Size([576])
-model.layers.0.post_attention_layernorm.weight  torch.Size([576])
-INPUTS[0] torch.Size([14, 576])
-OUTPUTS[0] torch.Size([14, 576])
 
-PARAMETERS PROMPT INDEPENDANT (576=embeddings dim, 1536=intermediate_size)
+PARAMETERS PROMPT INDEPENDANT 
+               576 = embeddings dim,
+               1536 = intermediate_size,
+               3 = num_key_value_head,
+               64 = head_dim
+   souvent utilisés
+               192 = kv_dim = num_key_value_head x head_dim
+
 qW.shape=torch.Size([576, 576])
 kW.shape=torch.Size([192, 576])
 vW.shape=torch.Size([192, 576])
@@ -471,22 +479,39 @@ hidden_size=576
 eps=1e-05
 
        EXAMPLE WITH A 37 TOKEN'S PROMPT output of calculate_layer_output()
+qW.shape=torch.Size([576, 576])
+kW.shape=torch.Size([192, 576])
+vW.shape=torch.Size([192, 576])
+oW.shape=torch.Size([576, 576])
+gateW.shape=torch.Size([1536, 576])
+upW.shape=torch.Size([1536, 576])
+downW.shape=torch.Size([576, 1536])
+norm1.shape=torch.Size([576])
+norm2.shape=torch.Size([576])
+n_heads=9
+n_kv_heads=3
+head_dim=64
+hidden_size=576
+eps=1e-05
 x.shape=torch.Size([37, 576])
-37
-torch.Size([37, 576])
+seq_len=37
+Fin des tensors de configuration, de taille indépendante du prompt
+residual.shape=torch.Size([37, 576])
 h.shape=torch.Size([37, 576])
-q.shape=torch.Size([37, 576])
-k.shape=torch.Size([37, 192])
-v.shape=torch.Size([37, 192])
+intermédiaire q.shape=torch.Size([37, 576])
+intermédiaire k.shape=torch.Size([37, 192])
+intermédiaire v.shape=torch.Size([37, 192])
 q.shape=torch.Size([9, 37, 64])
 k.shape=torch.Size([3, 37, 64])
 v.shape=torch.Size([3, 37, 64])
+Debut de RoPE Rotary Position Embedding
 positions.shape=torch.Size([37])
 inv_freq.shape=torch.Size([32])
 freqs.shape=torch.Size([37, 32])
 emb.shape=torch.Size([37, 64])
 cos.shape=torch.Size([37, 64])
 sin.shape=torch.Size([37, 64])
+debut de Grouped Query Attention
 repeat_factor=3
 v.shape=torch.Size([9, 37, 64])
 scores.shape=torch.Size([9, 37, 37])
@@ -497,7 +522,8 @@ context.shape=torch.Size([37, 9, 64])
 context.shape=torch.Size([37, 576])
 attn_output.shape=torch.Size([37, 576])
 h.shape=torch.Size([37, 576])
-residual.shape=torch.Size([37, 576])
+debut du Multi Layer Perceptron (MLP)
+h.shape=torch.Size([37, 576])
 gate.shape=torch.Size([37, 1536])
 up.shape=torch.Size([37, 1536])
 mlp_hidden.shape=torch.Size([37, 1536])
