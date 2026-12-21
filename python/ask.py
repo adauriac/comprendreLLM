@@ -16,7 +16,8 @@ DEFAULT_MODEL = "HuggingFaceTB/SmolLM-135M-Instruct" #"Qwen/Qwen2.5-0.5B-Instruc
 
 firstCalculate = True
 def calculate_layer_output(model, input_tensor, layer_idx):
-    global firstCalculate
+    global firstCalculate,calculate_layer_outputCpt
+    calculate_layer_outputCpt += 1
     VERBEUX = firstCalculate
     firstCalculate=False
     layer = model.model.layers[layer_idx]
@@ -344,17 +345,19 @@ class TokenHook(LogitsProcessor):
         # input_ids contient les tokens déjà générés
         # scores contient les logits du prochain token
         next_token = scores.argmax(dim=-1)
-        print("generate(): Token choisi: ", next_token.item()," Texte: ", tokenizer.decode(next_token))
+        print("From TokenHook : Token choisi: ", next_token.item()," Texte: ", tokenizer.decode(next_token))
         return scores
 # FIN class TokenHook(LogitsProcessor)
 #############################################################################
 
 def hook(module, inputs, output):
-    global verbose,INPUTS,OUTPUTS
+    global verbose,INPUTS,OUTPUTS,hookCpt
+    hookCpt += 1
     if verbose:
-        print(f"\nCouche : {module.layer_name}")
-        print("Input :", inputs[0].shape)
-        print("Output :", output[0].shape if isinstance(output, tuple) else output.shape)
+        print(f"\nFrom hook {hookCpt=}  {module.layer_name=}")
+        print(f"From hook {inputs[0].shape=}")
+        print(f"From hook Output : output[0].shape={output[0].shape if isinstance(output, tuple) else output.shape}")
+    # the first dimension is batch of no interest here
     INPUTS.append(inputs[0][0].detach().clone()) # inputs is a tuple, and look at the first batch (first dim)
     OUTPUTS.append(output[0].detach().clone()) # 
 # FIN hook
@@ -397,10 +400,11 @@ verbose = args.verbose!=0
 INPUTS = []
 OUTPUTS = []
 handles = []
+hookCpt = 0
 for name, module in model.model.named_modules():
     if name.startswith("layers.") and name.count(".") == 1:
         module.layer_name = name
-        handles.append(module.register_forward_hook(hook))
+        handles.append(module.register_forward_hook(hook)) # hook() will be called at the end of a layer
 processor = LogitsProcessorList([TokenHook()]) if True else None # if True every token generated in generate will be printed
 with torch.no_grad():
     out = model.generate(**inputs, max_new_tokens=args.max_new_tokens, do_sample=False,logits_processor=processor)
@@ -414,7 +418,11 @@ nl = model.config.num_hidden_layers
 PR=promptToTensor(model,prompt)
 print(f"\t\t\t\t **** TESTS ****")
 print(f"Testing input prompt=input(0): {torch.allclose(PR,INPUTS[0])}")
-print(f"Testing output(n-1)=input(n) for all loops : {all(torch.equal(a, b) for a, b in zip(INPUTS[1:nl], OUTPUTS[0:nl-1]))}")
+# print(f"Testing output(n-1)=input(n) for all loops : {all(torch.equal(a, b) for a, b in zip(INPUTS[1:nl], OUTPUTS[0:nl-1]))}")
+# print(f"Testing output(n-1)=input(n) for all loops : {all(torch.equal(a, b) for a, b in zip(INPUTS[1:], OUTPUTS[0:-1]))}")
+for i in range(len(OUTPUTS)//nl):
+    print(f"{i=} Testing output(n-1)=input(n) {OUTPUTS[i*nl].shape=} for all loops : {all(torch.equal(a, b) for a, b in zip(INPUTS[i*nl+1:(i+1)*nl], OUTPUTS[i*nl:(i+1)*nl-1]))}")
+input('hit return ')
 print(f"Testing what happens after last layer")
 lastOUTPUTS = list(OUTPUTS[i+nl-1] for i in range(0,len(OUTPUTS),nl))
 W = model.lm_head.weight
@@ -440,18 +448,24 @@ print("")
 #     print(f"Layer {k} Différence maximale :", diff.max().item())
 # calculate_layer_output(model, INPUTS[0])
 
-print(f"Compute output from inputs using only the tensors, no generate() or layer()")
-for i in range(len(model.model.layers)):
+input(f"Will now compute output from inputs using ONLY the tensors, no generate() or layer() (hit return))")
+calculate_layer_outputCpt  = 0
+# for i in range(len(model.model.layers)):
+for i in range(len(OUTPUTS)):
+    firstCalculate = i > nl
     calculated = calculate_layer_output(
-        model, INPUTS[i], i
+        model, INPUTS[i], i%nl
     )
     diff = (calculated - OUTPUTS[i]).abs()
+    allAreClose = torch.allclose(calculated, OUTPUTS[i], rtol=1e-3, atol=1e-4);
     print(
         f"Layer {i:2d}: "
         f"max={diff.max().item():.3e} "
         f"mean={diff.mean().item():.3e} "
-        f"allclose={torch.allclose(calculated, OUTPUTS[i], rtol=1e-3, atol=1e-4)}"
+        f"allclose={allAreClose}"
     )
+    if not allAreClose:
+        input(f"{i=} ie {(i//nl)+1}ieme tokens layer {i%nl} OOPS calculate_layer_output produced a results WRONG result")
     
 """
 
@@ -478,7 +492,9 @@ head_dim=64
 hidden_size=576
 eps=1e-05
 
-       EXAMPLE WITH A 37 TOKEN'S PROMPT output of calculate_layer_output()
+       EXAMPLE WITH A 37 TOKEN'S PROMPT 
+
+DÉBUT DES TENSORS DE DIM INDÉPENDANTE DU PROMPT ET CONFIG.
 qW.shape=torch.Size([576, 576])
 kW.shape=torch.Size([192, 576])
 vW.shape=torch.Size([192, 576])
@@ -495,7 +511,8 @@ hidden_size=576
 eps=1e-05
 x.shape=torch.Size([37, 576])
 seq_len=37
-Fin des tensors de configuration, de taille indépendante du prompt
+
+SELF-ATTENTION TENSOR PROMPT DÉPENDANT
 residual.shape=torch.Size([37, 576])
 h.shape=torch.Size([37, 576])
 intermédiaire q.shape=torch.Size([37, 576])
@@ -504,14 +521,16 @@ intermédiaire v.shape=torch.Size([37, 192])
 q.shape=torch.Size([9, 37, 64])
 k.shape=torch.Size([3, 37, 64])
 v.shape=torch.Size([3, 37, 64])
-Debut de RoPE Rotary Position Embedding
+
+DÉBUT de RoPE Rotary Position Embedding
 positions.shape=torch.Size([37])
 inv_freq.shape=torch.Size([32])
 freqs.shape=torch.Size([37, 32])
 emb.shape=torch.Size([37, 64])
 cos.shape=torch.Size([37, 64])
 sin.shape=torch.Size([37, 64])
-debut de Grouped Query Attention
+
+DÉBUT de Grouped Query Attention
 repeat_factor=3
 v.shape=torch.Size([9, 37, 64])
 scores.shape=torch.Size([9, 37, 37])
@@ -522,12 +541,46 @@ context.shape=torch.Size([37, 9, 64])
 context.shape=torch.Size([37, 576])
 attn_output.shape=torch.Size([37, 576])
 h.shape=torch.Size([37, 576])
-debut du Multi Layer Perceptron (MLP)
+
+DÉBUT DU Multi Layer Perceptron (MLP)
 h.shape=torch.Size([37, 576])
 gate.shape=torch.Size([37, 1536])
 up.shape=torch.Size([37, 1536])
 mlp_hidden.shape=torch.Size([37, 1536])
 mlp_output.shape=torch.Size([37, 576])
 output.shape=torch.Size([37, 576])
+returning output
 
+"""
+"""
+Voici les tenseurs de SmolLM-135M, avec les noms Hugging Face et les formes PyTorch (sortie, entrée).
+Hyperparamètres (config.json officiel) : 30 couches, dimension cachée 576, 9 têtes d'attention, 3 têtes clé/valeur (GQA), MLP de 1536, vocabulaire de 49152. La dimension par tête est 64. huggingface
+
+Tenseur	                        Shape	        Paramètres
+model.embed_tokens.weight       (49152, 576)	28 311 552
+Par couche model.layers.{0..29}.		
+input_layernorm.weight	        (576,)	        576
+self_attn.q_proj.weight	        (576, 576)	331 776
+self_attn.k_proj.weight	        (192, 576)	110 592
+self_attn.v_proj.weight	        (192, 576)	110 592
+self_attn.o_proj.weight	        (576, 576)	331 776
+post_attention_layernorm.weight	(576,)	        576
+mlp.gate_proj.weight	        (1536, 576)	884 736
+mlp.up_proj.weight	        (1536, 576)	884 736
+mlp.down_proj.weight	        (576, 1536)	884 736
+Sortie		
+model.norm.weight	        (576,)	        576
+lm_head.weight	               (49152, 576)	partagé avec l'embedding
+
+Cela fait 3 540 096 paramètres par couche et 134 515 008 au total, sur 272 tenseurs distincts. Il n'y a aucun biais.
+
+Activations (batch B, longueur T) :
+
+entrée (B, T), puis états cachés (B, T, 576)
+Q :                  (B, 9, T, 64)
+K et V :             (B, 3, T, 64), répétés 3 fois pour obtenir 9 têtes
+scores d'attention : (B, 9, T, T)
+logits :             (B, T, 49152)
+
+SmolLM2-135M a les mêmes dimensions principales, mais un contexte de 8192 positions au lieu de 2048
 """
