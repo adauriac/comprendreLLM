@@ -7,6 +7,7 @@ Usage: ask.py [PROMPT] [--model MODEL_ID_OR_PATH]
 
 import argparse
 import sys
+from sys import exit
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from transformers import LogitsProcessor,LogitsProcessorList
@@ -376,10 +377,12 @@ def prettyString(A):
 # ############################################################################
 
 parser = argparse.ArgumentParser(formatter_class=myHelpFormatter,color=False)
-parser.add_argument("prompt", nargs="?", default="Un très très très long prompt Un très très très long prompt Un très très très long prompt ")
+parser.add_argument("prompt", nargs="?", default="What is the capital of Venezuela? ")
 parser.add_argument("--model", default=DEFAULT_MODEL)
 parser.add_argument("--max-new-tokens", type=int, default=3)
 parser.add_argument("--verbose", type=int, default=0)
+parser.add_argument("--onlyAnalyzeGenerate",type=int,default=0)
+parser.add_argument("--use_cache",type=int,default=0)
 args = parser.parse_args()
 if args.model == "ask":
     args.model = localModelChooser()
@@ -407,19 +410,25 @@ for name, module in model.model.named_modules():
         handles.append(module.register_forward_hook(hook)) # hook() will be called at the end of a layer
 processor = LogitsProcessorList([TokenHook()]) if True else None # if True every token generated in generate will be printed
 with torch.no_grad():
-    out = model.generate(**inputs, max_new_tokens=args.max_new_tokens, do_sample=False,logits_processor=processor)
+    out = model.generate(**inputs,
+                         max_new_tokens=args.max_new_tokens,
+                         do_sample=False,
+                         logits_processor=processor,
+                         use_cache = args.use_cache
+                         )
 for handle in handles:
     handle.remove()
 answer = tokenizer.decode(out[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True)
 print(f"{prompt=} {answer=}")
+if args.onlyAnalyzeGenerate:
+    print(f"I only analyse generate() therefore I quit. Use --onlyAnalyzeGenerate")
+    sys.exit(1)
 
 # tests
+print(f"\t\t\t\t **** TESTS ****")
 nl = model.config.num_hidden_layers
 PR=promptToTensor(model,prompt)
-print(f"\t\t\t\t **** TESTS ****")
 print(f"Testing input prompt=input(0): {torch.allclose(PR,INPUTS[0])}")
-# print(f"Testing output(n-1)=input(n) for all loops : {all(torch.equal(a, b) for a, b in zip(INPUTS[1:nl], OUTPUTS[0:nl-1]))}")
-# print(f"Testing output(n-1)=input(n) for all loops : {all(torch.equal(a, b) for a, b in zip(INPUTS[1:], OUTPUTS[0:-1]))}")
 for i in range(len(OUTPUTS)//nl):
     print(f"{i=} Testing output(n-1)=input(n) {OUTPUTS[i*nl].shape=} for all loops : {all(torch.equal(a, b) for a, b in zip(INPUTS[i*nl+1:(i+1)*nl], OUTPUTS[i*nl:(i+1)*nl-1]))}")
 input('hit return ')
@@ -441,31 +450,27 @@ for lastOUTPUT in lastOUTPUTS:
     print(int(next_token_id),token,end="  ")
 print("")
 
-# print(f"Compute output from inputs using layer()")
-# for k in range(nl):
-#     calculated = calculate_layerk_output(model, k,INPUTS[k])
-#     diff = (calculated - OUTPUTS[k]).abs()
-#     print(f"Layer {k} Différence maximale :", diff.max().item())
-# calculate_layer_output(model, INPUTS[0])
-
 input(f"Will now compute output from inputs using ONLY the tensors, no generate() or layer() (hit return))")
 calculate_layer_outputCpt  = 0
 # for i in range(len(model.model.layers)):
 for i in range(len(OUTPUTS)):
     firstCalculate = i > nl
-    calculated = calculate_layer_output(
-        model, INPUTS[i], i%nl
-    )
+    layer = i%nl
+    token = i//nl
+    if layer==0:
+        print(f"************************ {token=} *****************************************")
+    calculated = calculate_layer_output(model, INPUTS[i], layer)
     diff = (calculated - OUTPUTS[i]).abs()
     allAreClose = torch.allclose(calculated, OUTPUTS[i], rtol=1e-3, atol=1e-4);
     print(
-        f"Layer {i:2d}: "
+        f"Layer {layer:2d}: "
         f"max={diff.max().item():.3e} "
         f"mean={diff.mean().item():.3e} "
         f"allclose={allAreClose}"
     )
     if not allAreClose:
-        input(f"{i=} ie {(i//nl)+1}ieme tokens layer {i%nl} OOPS calculate_layer_output produced a results WRONG result")
+        exit(123)
+        input(f"{i=} ie {(i//nl)+1}ieme tokens layer {i%nl} OOPS calculate_layer_output produced a WRONG result")
     
 """
 
