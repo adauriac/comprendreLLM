@@ -15,12 +15,10 @@ import torch.nn.functional as F
 
 DEFAULT_MODEL = "HuggingFaceTB/SmolLM-135M-Instruct" #"Qwen/Qwen2.5-0.5B-Instruct"
 
-firstCalculate = True
-def calculate_layer_output(model, input_tensor, layer_idx):
-    global firstCalculate,calculate_layer_outputCpt
+def calculate_layer_output(model, input_tensor, layer_idx,verbose=0):
+    global calculate_layer_outputCpt
     calculate_layer_outputCpt += 1
-    VERBEUX = firstCalculate
-    firstCalculate=False
+    VERBEUX = verbose
     layer = model.model.layers[layer_idx]
     # --------------------------------------------------
     # Weights
@@ -454,12 +452,12 @@ input(f"Will now compute output from inputs using ONLY the tensors, no generate(
 calculate_layer_outputCpt  = 0
 # for i in range(len(model.model.layers)):
 for i in range(len(OUTPUTS)):
-    firstCalculate = i > nl
     layer = i%nl
     token = i//nl
     if layer==0:
         print(f"************************ {token=} *****************************************")
-    calculated = calculate_layer_output(model, INPUTS[i], layer)
+    with torch.no_grad():
+        calculated = calculate_layer_output(model, INPUTS[i], layer, 1)
     diff = (calculated - OUTPUTS[i]).abs()
     allAreClose = torch.allclose(calculated, OUTPUTS[i], rtol=1e-3, atol=1e-4);
     print(
@@ -469,11 +467,12 @@ for i in range(len(OUTPUTS)):
         f"allclose={allAreClose}"
     )
     if not allAreClose:
+        expected = OUTPUTS[i]
+        print("you can compare expected and calculated to find what is wrong, good luck")
         exit(123)
         input(f"{i=} ie {(i//nl)+1}ieme tokens layer {i%nl} OOPS calculate_layer_output produced a WRONG result")
     
 """
-
 PARAMETERS PROMPT INDEPENDANT 
                576 = embeddings dim,
                1536 = intermediate_size,
