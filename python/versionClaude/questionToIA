@@ -1,0 +1,11 @@
+Je souhaite étudier le model HuggingFaceTB/SmolLM-135M-Instruct en python avec le module transformers.
+Je choisis un prompt : "Quelle est la capitale du Venezuela".
+Je souhaite utiliser des paramètres tels que la sortie soit déterministe.
+Je génère d'abord la réponse avec la fonction generate() que j'appelle avec use_cache=False.
+Avec des hooks correctement placés je cree aussi une liste de inputs et outputs à chaque couche de la génération de chaque token.
+Je veux verifier que inputs[i] = outputs[i-1].
+Ensuite je veux une fonction autonome qui calcule outputs[i] en fonction de inputs[i] pour toutes les couches de la détermination de chaque token.
+Je veux aussi générer l'entrée de la première couche à partir du prompt.
+Je veux enfin générer le token à partir de la dernière couche.
+Finalement remplacer generate par myGenerate qui donne le même résultat.
+Merci Claude !
