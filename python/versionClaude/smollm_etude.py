@@ -100,9 +100,11 @@ def calcul_couche(x, i, poids, config,t):
     """outputs[i] en fonction de inputs[i]. x : (batch, séquence, hidden)."""
     def lin(v, nom):
         return F.linear(v, poids[p + nom + ".weight"], poids.get(p + nom + ".bias"))
-    def saveTensor(x,i,t):
+    def saveTensor(x,i,t,com=""):
         """ save the tensor x in a named file"""
-        name = f"tensor.layer.{i}_token.{t}"
+        import time
+        name = f"tensor.layer.{i}_token.{t}.{time.ctime().replace(' ','_')}.{com}"
+
         X = x[0].clone() if len(x.shape)==3 else x
         out = ""
         for i,Y in enumerate(X):
@@ -119,6 +121,8 @@ def calcul_couche(x, i, poids, config,t):
     theta = rp["rope_theta"] if rp else config.rope_theta
 
     # 1) auto-attention causale
+    if t==1 and i==0:
+        saveTensor(x,i,t,"avantatt")
     h = rms_norm(x, poids[p + "input_layernorm.weight"], config.rms_norm_eps)
     q = lin(h, "self_attn.q_proj").view(B, T, n_tetes, d).transpose(1, 2)
     k = lin(h, "self_attn.k_proj").view(B, T, n_kv, d).transpose(1, 2)
@@ -135,15 +139,20 @@ def calcul_couche(x, i, poids, config,t):
     attention = attention.transpose(1, 2).reshape(B, T, n_tetes * d)
     x = x + lin(attention, "self_attn.o_proj")
     # 2) MLP
+    if t==1 and i==0:
+        saveTensor(x,i,t,"avantMLP")
     h = rms_norm(x, poids[p + "post_attention_layernorm.weight"], config.rms_norm_eps)
     mlp = F.silu(lin(h, "mlp.gate_proj")) * lin(h, "mlp.up_proj")
-    return x + lin(mlp, "mlp.down_proj")
-# FIN calcul_couche
+    x = x + lin(mlp, "mlp.down_proj")
+    if t==1 and i==0:
+        saveTensor(x,i,t,"avantReturn")
+    return x
+# FIN calcul_couche()
 
 def entree_premiere_couche(input_ids, poids):
     """identifiants -> inputs[0] : simple lecture dans la table de plongement."""
     return poids["model.embed_tokens.weight"][input_ids]
-# FIN entree_premiere_couche
+# FIN entree_premiere_couche()
 
 def token_suivant(sortie_derniere_couche, poids, config):
     """outputs[-1] -> identifiant du token suivant."""
@@ -164,16 +173,17 @@ def myGenerate(model, input_ids, max_new_tokens):
     poids, config = model.state_dict(), model.config
     fin = ids_de_fin(model)
     sequence = input_ids.clone()
-    for _ in range(max_new_tokens):
+    for t in range(max_new_tokens):
         x = entree_premiere_couche(sequence, poids)
         for i in range(config.num_hidden_layers):
-            x = calcul_couche(x, i, poids, config)
+            x = calcul_couche(x, i, poids, config,t)
         nouveau = token_suivant(x, poids, config)
         sequence = torch.cat((sequence, nouveau), dim=1)
         if nouveau.item() in fin:
             break
     return sequence
 # FIN myGenerate()
+# ############################################################################################
 
 # ------------------------------------------------------------- vérifications
 @torch.no_grad()
@@ -222,7 +232,8 @@ def etudier(tok, model, prompt=PROMPT, max_new_tokens=MAX_NEW_TOKENS):
     print("generate   :", repr(tok.decode(sequence[0, n_prompt:])))
     print("myGenerate :", repr(tok.decode(mienne[0, n_prompt:])))
     return sequence, inputs, outputs
-
+# FIN etudier()
+# #######################################################################
 
 if __name__ == "__main__":
     torch.use_deterministic_algorithms(True)
