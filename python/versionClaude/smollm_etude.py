@@ -96,8 +96,20 @@ def tourner(x, cos, sin):
     return x * cos + x_tourne * sin
 # FIN tourner()
 
-def calcul_couche(x, i, poids, config):
+def calcul_couche(x, i, poids, config,t):
     """outputs[i] en fonction de inputs[i]. x : (batch, séquence, hidden)."""
+    def lin(v, nom):
+        return F.linear(v, poids[p + nom + ".weight"], poids.get(p + nom + ".bias"))
+    def saveTensor(x,i,t):
+        """ save the tensor x in a named file"""
+        name = f"tensor.layer.{i}_token.{t}"
+        X = x[0].clone() if len(x.shape)==3 else x
+        out = ""
+        for i,Y in enumerate(X):
+            for j,x in enumerate(Y):
+                out += f"{i} {j} {float(x)}\n"
+        with open(name,"w") as f:
+            f.write(out)
     p = f"model.layers.{i}."
     B, T, _ = x.shape
     n_tetes = config.num_attention_heads
@@ -105,9 +117,6 @@ def calcul_couche(x, i, poids, config):
     d = getattr(config, "head_dim", None) or config.hidden_size // n_tetes
     rp = getattr(config, "rope_parameters", None)
     theta = rp["rope_theta"] if rp else config.rope_theta
-
-    def lin(v, nom):
-        return F.linear(v, poids[p + nom + ".weight"], poids.get(p + nom + ".bias"))
 
     # 1) auto-attention causale
     h = rms_norm(x, poids[p + "input_layernorm.weight"], config.rms_norm_eps)
@@ -195,7 +204,7 @@ def etudier(tok, model, prompt=PROMPT, max_new_tokens=MAX_NEW_TOKENS):
         ecart_entree = max(ecart_entree, (x0 - inputs[t][0]).abs().max().item())
         # 3) chaque couche, isolément
         for i in range(n_couches):
-            y = calcul_couche(inputs[t][i], i, poids, config)
+            y = calcul_couche(inputs[t][i], i, poids, config,t)
             # écart relatif : l'amplitude des activations varie selon la couche
             ecart = (y - outputs[t][i]).abs().max() / outputs[t][i].abs().max()
             ecart_couche = max(ecart_couche, ecart.item())
