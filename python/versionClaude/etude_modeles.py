@@ -14,14 +14,7 @@ PROMPT_CHAT = "Quelle est la capitale du Venezuela"
 PROMPT_BASE = "La capitale du Venezuela est"  # modèles sans gabarit de conversation
 FAMILLES_LLAMA = ("llama", "mistral", "qwen2", "qwen3")
 
-"""
-examples:
-for m in gpt2 EleutherAI/pythia-160m-deduped HuggingFaceTB/SmolLM-135M \
-         HuggingFaceTB/SmolLM-135M-Instruct HuggingFaceTB/SmolLM2-360M \
-         Qwen/Qwen2.5-0.5B-Instruct Qwen/Qwen2.5-Coder-1.5B-Instruct; do
-    echo "== $m"; python etude_modeles.py "$m"
-done
-"""
+
 # ---------------------------------------------------------------- chargement
 def charger(nom, device, dtype):
     tok = AutoTokenizer.from_pretrained(nom)
