@@ -14,7 +14,24 @@ PROMPT_CHAT = "Quelle est la capitale du Venezuela"
 PROMPT_BASE = "La capitale du Venezuela est"  # modèles sans gabarit de conversation
 FAMILLES_LLAMA = ("llama", "mistral", "qwen2", "qwen3")
 
+"""
+examples:
+for m in gpt2 EleutherAI/pythia-160m-deduped HuggingFaceTB/SmolLM-135M \
+         HuggingFaceTB/SmolLM-135M-Instruct HuggingFaceTB/SmolLM2-360M \
+         Qwen/Qwen2.5-0.5B-Instruct Qwen/Qwen2.5-Coder-1.5B-Instruct; do
+    echo "== $m"; python etude_modeles.py "$m"
+done
 
+Famille              Particularités
+SmolLM, SmolLM2	     Llama : le calcul d’origine
+Mistral v0.2	     comme Llama (sa configuration change seulement les valeurs)
+Qwen2.5	             comme Llama, avec des biais sur Q, K et V
+Qwen3	             comme Llama, avec une RMSNorm de Q et K par tête
+GPT-2                LayerNorm, positions apprises, matrices transposées, pas de RoPE
+Pythia	             attention et MLP en parallèle, RoPE sur une partie de chaque tête
+
+
+"""
 # ---------------------------------------------------------------- chargement
 def charger(nom, device, dtype):
     tok = AutoTokenizer.from_pretrained(nom)
