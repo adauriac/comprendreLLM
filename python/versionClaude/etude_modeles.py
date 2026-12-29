@@ -310,6 +310,22 @@ def etudier(tok, model, max_new_tokens=30):
     print("myGenerate :", repr(tok.decode(mienne[0, n_prompt:])))
 # FIN etudier()
 
+@torch.no_grad()
+def repondre(tok, model, prompt=None, max_new_tokens=100):
+    chat = getattr(tok, "chat_template", None)
+    texte = prompt or (PROMPT_CHAT if chat else PROMPT_BASE)
+    if chat:
+        texte = tok.apply_chat_template([{"role": "user", "content": texte}],
+                                        tokenize=False, add_generation_prompt=True)
+    entrees = tok(texte, return_tensors="pt",
+                  add_special_tokens=not chat).to(model.device)
+    fin = ids_de_fin(model)
+    sortie = model.generate(**entrees, max_new_tokens=max_new_tokens,
+                            do_sample=False, num_beams=1, repetition_penalty=1.0,
+                            pad_token_id=fin[0] if fin else 0)
+    return tok.decode(sortie[0, entrees.input_ids.shape[1]:], skip_special_tokens=True)
+# FIN repondre()
+
 def modeleByNickname(nickname):
     """ to avoid long long parameters """
   
@@ -340,6 +356,8 @@ if __name__ == "__main__":
     ap.add_argument("--model",default="")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--dtype", default="float32", choices=["float32", "bfloat16"])
+    ap.add_argument("--reponseOnly", action="store_true")
+    ap.add_argument("--prompt",default=None)
     args = ap.parse_args()
     if args.model == "":
         print("some nicknames:")
@@ -355,4 +373,9 @@ if __name__ == "__main__":
         if k<0 or k>=len(repos) or not ok:
             exit(2)
         args.model = repos[k].repo_id
+    if args.reponseOnly:
+        tok, model = charger(args.model, args.device, args.dtype)
+        answer = repondre(tok, model, prompt=args.prompt, max_new_tokens=100)
+        print(f"{answer=}")
+        sys.exit(3)
     etudier(*charger(args.model, args.device, args.dtype))
