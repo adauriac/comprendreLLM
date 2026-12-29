@@ -34,7 +34,6 @@ def ids_de_fin(model):
     return set(eos) if isinstance(eos, (list, tuple)) else {eos}
 # FIN ids_de_fin
 
-# ------------------------------------------------------- generate() + hooks
 def generer_avec_hooks(model, input_ids, max_new_tokens):
     """Renvoie la séquence et, pour chaque token t et chaque couche i,
     inputs[t][i] et outputs[t][i]."""
@@ -236,6 +235,9 @@ def etudier(tok, model, prompt=PROMPT, max_new_tokens=MAX_NEW_TOKENS):
 # #######################################################################
 
 if __name__ == "__main__":
+    repos = showModel()
+    for k,repo in enumerate(repos):
+        print(f"{k:<3} {repo.repo_id:<60} : {repo.size_on_disk_str}")
     torch.use_deterministic_algorithms(True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"{device=}")

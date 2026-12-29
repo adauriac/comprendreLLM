@@ -317,7 +317,19 @@ def modeleByNickname(nickname):
         return modelsList[int(nickname)]
     except:
         return nickname
-#FIN modeleByNickname()
+# FIN modeleByNickname()
+
+def listModelInCache():
+    try :
+        from huggingface_hub import scan_cache_dir
+    except ImportError:
+        return []
+    hf_cache_info = scan_cache_dir()
+    return sorted(
+        hf_cache_info.repos,
+        key=lambda repo: repo.size_on_disk,
+        reverse=True)
+# FIN listModelInCache()
 
 if __name__ == "__main__":
     modelsList = ["gpt2","EleutherAI/pythia-160m-deduped","HuggingFaceTB/SmolLM-135M", 
@@ -331,8 +343,16 @@ if __name__ == "__main__":
     args = ap.parse_args()
     if args.model == "":
         print("some nicknames:")
-        for i, s in enumerate(modelsList):
-            print(f"{i} -> {s}")
-        sys.exit(0)
-    args.modele = modeleByNickname(args.model)
-    etudier(*charger(args.modele, args.device, args.dtype))
+        repos = listModelInCache()
+        for k,repo in enumerate(repos):
+            print(f"{k:<3} -> {repo.repo_id:<60} : {repo.size_on_disk_str}")
+        ans = input("Enter the number of the model ")
+        try:
+            k = int(ans)
+            ok = True
+        except:
+            ok = False
+        if k<0 or k>=len(repos) or not ok:
+            exit(2)
+        args.model = repos[k].repo_id
+    etudier(*charger(args.model, args.device, args.dtype))
