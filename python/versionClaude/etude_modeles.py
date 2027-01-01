@@ -12,6 +12,8 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 PROMPT_CHAT = "Quelle est la capitale du Venezuela"
 PROMPT_BASE = "La capitale du Venezuela est"  # modèles sans gabarit de conversation
+PROMPT_CHAT = "Je souhaite savoir quelle est la capitale du venezuela"
+PROMPT_BASE = "Mais vraiment la capitale du venezuela est"  # modèles sans gabarit de conversation
 FAMILLES_LLAMA = ("llama", "mistral", "qwen2", "qwen3")
 
 """
@@ -279,7 +281,7 @@ def myGenerate(model, input_ids, max_new_tokens):
 
 # ------------------------------------------------------------- vérifications
 @torch.no_grad()
-def etudier(tok, model, max_new_tokens=30):
+def etudier(tok, model, max_new_tokens=32):
     poids, config = model.state_dict(), model.config
     input_ids = tokeniser(tok, next(model.parameters()).device)
     sequence, inputs, outputs = generer_avec_hooks(model, input_ids, max_new_tokens)
@@ -308,6 +310,7 @@ def etudier(tok, model, max_new_tokens=30):
     print("myGenerate == generate :", torch.equal(mienne, sequence))
     print("generate   :", repr(tok.decode(sequence[0, n_prompt:])))
     print("myGenerate :", repr(tok.decode(mienne[0, n_prompt:])))
+    return inputs,outputs
 # FIN etudier()
 
 @torch.no_grad()
@@ -326,15 +329,6 @@ def repondre(tok, model, prompt=None, max_new_tokens=100):
     return tok.decode(sortie[0, entrees.input_ids.shape[1]:], skip_special_tokens=True)
 # FIN repondre()
 
-def modeleByNickname(nickname):
-    """ to avoid long long parameters """
-  
-    try :
-        return modelsList[int(nickname)]
-    except:
-        return nickname
-# FIN modeleByNickname()
-
 def listModelInCache():
     try :
         from huggingface_hub import scan_cache_dir
@@ -347,6 +341,35 @@ def listModelInCache():
         reverse=True)
 # FIN listModelInCache()
 
+def saveTensorInFile(inputs,outputs,fmt='np'):
+    import numpy,time
+    from pathlib import Path
+    dir = time.ctime().replace(" ","_").replace("__","_")
+    print(f"creating ./{dir}/")
+    Path(dir).mkdir(parents=True, exist_ok=True)
+    nbTok = len(inputs)
+    nbLay = len(inputs[0])
+    for tok in range(nbTok):
+        for lay in range(nbLay):
+            ten = inputs[tok][lay][0]
+            name = f"{dir}/inp.tok.{tok}.lay.{lay}"
+            if fmt=='np':
+                numpy.save(name,ten.detach().cpu().numpy())
+            else:
+                numpy.savetxt(name+"."+fmt,ten.detach().cpu().numpy(),fmt="%.9g")
+            ten = outputs[tok][lay][0]
+            name =  f"{dir}/out.tok.{tok}.lay.{lay}"
+            if fmt=='np':
+                numpy.save(name,ten.detach().cpu().numpy())
+            else:
+                numpy.savetxt(name+"."+fmt,ten.detach().cpu().numpy(),fmt="%.9g")
+    return
+# FIN saveTensorInFile()
+    
+def tenseur(IO,token,layer,row):
+    return IO[token][layer][0][row,:]
+# FIN tenseurInFile()
+    
 if __name__ == "__main__":
     modelsList = ["gpt2","EleutherAI/pythia-160m-deduped","HuggingFaceTB/SmolLM-135M", 
                   "HuggingFaceTB/SmolLM-135M-Instruct","HuggingFaceTB/SmolLM2-360M", 
@@ -356,26 +379,34 @@ if __name__ == "__main__":
     ap.add_argument("--model",default="")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--dtype", default="float32", choices=["float32", "bfloat16"])
-    ap.add_argument("--reponseOnly", action="store_true")
+    ap.add_argument("--responseOnly", action="store_true")
     ap.add_argument("--prompt",default=None)
     args = ap.parse_args()
     if args.model == "":
-        print("some nicknames:")
         repos = listModelInCache()
-        for k,repo in enumerate(repos):
-            print(f"{k:<3} -> {repo.repo_id:<60} : {repo.size_on_disk_str}")
-        ans = input("Enter the number of the model ")
-        try:
-            k = int(ans)
-            ok = True
-        except:
-            ok = False
-        if k<0 or k>=len(repos) or not ok:
-            exit(2)
+        if False:  # pour ne pas retaper chaque fois le model
+            print("some nicknames:")
+            for k,repo in enumerate(repos):
+                print(f"{k:<3} -> {repo.repo_id:<60} : {repo.size_on_disk_str}")
+            ans = input("Enter the number of the model ")
+            try:
+                k = int(ans)
+                ok = True
+            except:
+                ok = False
+            if k<0 or k>=len(repos) or not ok:
+                exit(2)
+        else:
+            k=2
         args.model = repos[k].repo_id
-    if args.reponseOnly:
+    if args.responseOnly:
         tok, model = charger(args.model, args.device, args.dtype)
         answer = repondre(tok, model, prompt=args.prompt, max_new_tokens=100)
         print(f"{answer=}")
         sys.exit(3)
-    etudier(*charger(args.model, args.device, args.dtype))
+    model= charger(args.model, args.device, args.dtype)
+    inputs,outputs = etudier(*model)
+    # saveTensorInFile(inputs,outputs)
+    #saveTensorInFile(inputs,outputs,fmt='txt')
+    inputsSqeeze =  [[t.squeeze(0) for t in ss_liste] for ss_liste in inputs]
+    outputsSqeeze = [[t.squeeze(0) for t in ss_liste] for ss_liste in outputs]
